@@ -1,0 +1,81 @@
+name: Build Kentang Injector Baseline
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "build-tools;35.0.0" "platform-tools"
+
+      - name: Install APKTool
+        run: |
+          set -euo pipefail
+          APKTOOL_VERSION="2.11.1"
+          curl -fL "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VERSION}/apktool_${APKTOOL_VERSION}.jar" -o apktool.jar
+          printf '#!/usr/bin/env bash\nexec java -jar "$GITHUB_WORKSPACE/apktool.jar" "$@"\n' > apktool
+          chmod +x apktool
+          sudo mv apktool /usr/local/bin/apktool
+          mv apktool.jar "$GITHUB_WORKSPACE/apktool.jar"
+
+      - name: Validate decoded project
+        run: |
+          test -f app/decoded/apktool.yml
+          test -f app/decoded/AndroidManifest.xml
+          test -d app/decoded/smali
+          test -f app/decoded/lib/arm64-v8a/libtun2socks.so
+          echo "Decoded APK project structure found."
+
+      - name: Rebuild APK with APKTool
+        run: |
+          set -euo pipefail
+          apktool b app/decoded -o kentang-unsigned.apk
+
+      - name: Align and sign APK
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$BUILD_TOOLS/zipalign" -f -v 4 kentang-unsigned.apk kentang-aligned.apk
+          keytool -genkeypair -v \
+            -keystore debug-release.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -keyalg RSA -keysize 2048 -validity 10000
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks debug-release.keystore \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --out Kentang-Injector-baseline-rebuilt.apk \
+            kentang-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose Kentang-Injector-baseline-rebuilt.apk
+
+      - name: Upload baseline APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: kentang-injector-baseline-rebuilt
+          path: Kentang-Injector-baseline-rebuilt.apk
+          if-no-files-found: error
+          retention-days: 14
