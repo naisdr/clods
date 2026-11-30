@@ -24,9 +24,18 @@ jobs:
       - name: Install Android SDK Packages
         run: |
           set -e
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "platform-tools" "build-tools;35.0.0"
 
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager tidak ditemukan"
+            exit 1
+          fi
+
+          yes | "$SDKMANAGER" --licenses || true
+
+          "$SDKMANAGER" "platform-tools" "build-tools;35.0.0"
+          
       - name: Install Android Build Tools
         run: |
           yes | sdkmanager --licenses >/dev/null
