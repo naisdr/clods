@@ -1,81 +1,83 @@
-name: Build Kentang Injector Baseline
+name: Build Kentang Injector 2.7.0
 
 on:
-  workflow_dispatch:
+workflow_dispatch:
 
 permissions:
-  contents: read
+contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout project
-        uses: actions/checkout@v4
+build:
+runs-on: ubuntu-latest
+timeout-minutes: 45
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+steps:
+  - name: Checkout repository
+    uses: actions/checkout@v4
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+  - name: Install Java 17
+    uses: actions/setup-java@v4
+    with:
+      distribution: temurin
+      java-version: '17'
 
-      - name: Install Android build tools
-        run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "build-tools;35.0.0" "platform-tools"
+  - name: Setup Android SDK
+    uses: android-actions/setup-android@v3
 
-      - name: Install APKTool
-        run: |
-          set -euo pipefail
-          APKTOOL_VERSION="2.11.1"
-          curl -fL "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VERSION}/apktool_${APKTOOL_VERSION}.jar" -o apktool.jar
-          printf '#!/usr/bin/env bash\nexec java -jar "$GITHUB_WORKSPACE/apktool.jar" "$@"\n' > apktool
-          chmod +x apktool
-          sudo mv apktool /usr/local/bin/apktool
-          mv apktool.jar "$GITHUB_WORKSPACE/apktool.jar"
+  - name: Install Android Build Tools
+    run: |
+      yes | sdkmanager --licenses >/dev/null
+      sdkmanager "build-tools;35.0.0" "platform-tools"
 
-      - name: Validate decoded project
-        run: |
-          test -f app/decoded/apktool.yml
-          test -f app/decoded/AndroidManifest.xml
-          test -d app/decoded/smali
-          test -f app/decoded/lib/arm64-v8a/libtun2socks.so
-          echo "Decoded APK project structure found."
+  - name: Extract Kentang Timer ZIP
+    run: |
+      set -euo pipefail
+      test -f "Kentang timer.zip"
+      mkdir -p build-input
+      unzip -o "Kentang timer.zip" -d build-input
+      test -f build-input/app/decoded/apktool.yml
+      test -f build-input/app/decoded/AndroidManifest.xml
 
-      - name: Rebuild APK with APKTool
-        run: |
-          set -euo pipefail
-          apktool b app/decoded -o kentang-unsigned.apk
+  - name: Install APKTool
+    run: |
+      set -euo pipefail
+      VERSION="2.11.1"
+      curl -fL "https://github.com/iBotPeaches/Apktool/releases/download/v${VERSION}/apktool_${VERSION}.jar" -o apktool.jar
 
-      - name: Align and sign APK
-        run: |
-          set -euo pipefail
-          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
-          "$BUILD_TOOLS/zipalign" -f -v 4 kentang-unsigned.apk kentang-aligned.apk
-          keytool -genkeypair -v \
-            -keystore debug-release.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -dname "CN=Android Debug,O=Android,C=US" \
-            -keyalg RSA -keysize 2048 -validity 10000
-          "$BUILD_TOOLS/apksigner" sign \
-            --ks debug-release.keystore \
-            --ks-key-alias androiddebugkey \
-            --ks-pass pass:android \
-            --key-pass pass:android \
-            --out Kentang-Injector-baseline-rebuilt.apk \
-            kentang-aligned.apk
-          "$BUILD_TOOLS/apksigner" verify --verbose Kentang-Injector-baseline-rebuilt.apk
+  - name: Rebuild APK
+    run: |
+      set -euo pipefail
+      java -jar apktool.jar b build-input/app/decoded -o kentang-unsigned.apk
 
-      - name: Upload baseline APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: kentang-injector-baseline-rebuilt
-          path: Kentang-Injector-baseline-rebuilt.apk
-          if-no-files-found: error
-          retention-days: 14
+  - name: Align and Sign APK
+    run: |
+      set -euo pipefail
+      BT="$ANDROID_HOME/build-tools/35.0.0"
+
+      "$BT/zipalign" -f -v 4 kentang-unsigned.apk kentang-aligned.apk
+
+      keytool -genkeypair -v \
+        -keystore release.keystore \
+        -storepass android \
+        -alias androiddebugkey \
+        -keypass android \
+        -dname "CN=Android Debug,O=Android,C=US" \
+        -keyalg RSA -keysize 2048 -validity 10000
+
+      "$BT/apksigner" sign \
+        --ks release.keystore \
+        --ks-key-alias androiddebugkey \
+        --ks-pass pass:android \
+        --key-pass pass:android \
+        --out Kentang-Injector-2.7.0.apk \
+        kentang-aligned.apk
+
+      "$BT/apksigner" verify --verbose Kentang-Injector-2.7.0.apk
+
+  - name: Upload APK
+    uses: actions/upload-artifact@v4
+    with:
+      name: Kentang-Injector-2.7.0
+      path: Kentang-Injector-2.7.0.apk
+      if-no-files-found: error
+      retention-days: 14
