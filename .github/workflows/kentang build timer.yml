@@ -1,6 +1,6 @@
-name: Build Kentang Injector 2.7.0
+name: Build Kentang Injector 2.7.0 APK
 
-'on':
+on:
   workflow_dispatch:
 
 permissions:
@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - name: Checkout repository
+      - name: Checkout source
         uses: actions/checkout@v4
 
       - name: Setup Java
@@ -21,37 +21,55 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK Packages
+      - name: Install Android SDK
         run: |
           set -e
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platform-tools" "build-tools;35.0.0"
 
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager tidak ditemukan"
-            exit 1
-          fi
-
-          yes | "$SDKMANAGER" --licenses || true
-
-          "$SDKMANAGER" "platform-tools" "build-tools;35.0.0"          
-
-          
       - name: Install APKTool
         run: |
-          set -e
           VERSION=2.11.1
           curl -fL "https://github.com/iBotPeaches/Apktool/releases/download/v${VERSION}/apktool_${VERSION}.jar" -o apktool.jar
 
-      - name: Check ZIP
+      - name: Validate source
         run: |
-          set -e
-          test -f "Kentang timer.zip"
-          unzip -l "Kentang timer.zip"
+          test -f app/decoded/apktool.yml
+          test -f app/decoded/AndroidManifest.xml
+          test -d app/decoded/smali
 
-      - name: Upload ZIP for inspection
+      - name: Build APK
+        run: |
+          java -jar apktool.jar b app/decoded -o kentang-unsigned.apk
+
+      - name: Sign APK
+        run: |
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+
+          "$BT/zipalign" -f -v 4 kentang-unsigned.apk kentang-aligned.apk
+
+          keytool -genkeypair -keystore release.keystore \
+            -storepass android -alias androiddebugkey \
+            -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -keyalg RSA -keysize 2048 -validity 10000
+
+          "$BT/apksigner" sign \
+            --ks release.keystore \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --out Kentang-Injector-2.7.0.apk \
+            kentang-aligned.apk
+
+          "$BT/apksigner" verify Kentang-Injector-2.7.0.apk
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Kentang-Timer-Source
-          path: Kentang timer.zip
+          name: Kentang-Injector-2.7.0-APK
+          path: Kentang-Injector-2.7.0.apk
           if-no-files-found: error
+          retention-days: 14
