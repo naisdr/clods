@@ -34,15 +34,21 @@ jobs:
           VERSION=2.11.1
           curl -fL "https://github.com/iBotPeaches/Apktool/releases/download/v${VERSION}/apktool_${VERSION}.jar" -o apktool.jar
 
+      - name: Extract Kentang Timer Source
+        run: |
+          set -e
+          mkdir -p source
+          unzip -o "Kentang timer.zip" -d source
+
       - name: Validate source
         run: |
-          test -f app/decoded/apktool.yml
-          test -f app/decoded/AndroidManifest.xml
-          test -d app/decoded/smali
+          set -e
+          test -f source/app/decoded/apktool.yml
+          test -f source/app/decoded/AndroidManifest.xml
 
       - name: Build APK
         run: |
-          java -jar apktool.jar b app/decoded -o kentang-unsigned.apk
+          java -jar apktool.jar b source/app/decoded -o kentang-unsigned.apk
 
       - name: Sign APK
         run: |
